@@ -1,0 +1,10 @@
+{
+  "name": "spatial-fnb-location-scoring",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix umkm-kuliner-gps run dev",
+    "build": "npm --prefix umkm-kuliner-gps run build",
+    "preview": "npm --prefix umkm-kuliner-gps run preview",
+    "test": "npm --prefix umkm-kuliner-gps test"
+  }
+}
