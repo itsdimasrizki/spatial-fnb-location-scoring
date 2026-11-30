@@ -14,6 +14,8 @@ import AnalysisSidebar from '../components/AnalysisSidebar';
 import KulinerMarkers from '../components/KulinerMarkers';
 import HeatmapLayer from '../components/HeatmapLayer';
 import ZoneRectangles from '../components/ZoneRectangles';
+import UserMarker from '../components/UserMarker';
+import { MapClickHandler, RefreshLocationButton } from '../components/MapLocationControls';
 
 function MapRefBridge({ mapRef, flyTarget }) {
   const map = useMap();
@@ -32,7 +34,14 @@ function MapRefBridge({ mapRef, flyTarget }) {
 }
 
 export default function AnalysisPage() {
-  const { position, loading: geoLoading, detectLocation } = useGeolocation();
+  const {
+    position,
+    accuracy,
+    loading: geoLoading,
+    isManual,
+    detectLocation,
+    setManualPosition,
+  } = useGeolocation();
   const { data: competitors, loading, error, fetchKuliner } = useOverpass();
   const { visits, clearVisits, loadSimulatedData } = useVisitStore();
   const { calculateZones } = useScoring();
@@ -55,9 +64,25 @@ export default function AnalysisPage() {
 
   useEffect(() => {
     if (!position || geoLoading) return;
-    setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM });
+    if (!isManual) {
+      setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM });
+    }
     fetchKuliner(position.lat, position.lng, 3000, 'all');
-  }, [position, geoLoading, fetchKuliner]);
+  }, [position, geoLoading, isManual, fetchKuliner]);
+
+  const handleMapClick = useCallback(
+    (lat, lng) => {
+      setManualPosition(lat, lng);
+    },
+    [setManualPosition]
+  );
+
+  const handleRefreshGps = useCallback(() => {
+    if (position) {
+      setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM, ts: Date.now() });
+    }
+    detectLocation();
+  }, [detectLocation, position]);
 
   const handleRetryFetch = useCallback(() => {
     fetchKuliner(activeCenter.lat, activeCenter.lng, 3000, 'all', { forceRefresh: true });
@@ -141,6 +166,11 @@ export default function AnalysisPage() {
       />
 
       <div className="flex-1 h-1/2 md:h-full relative">
+        <RefreshLocationButton
+          onRefresh={handleRefreshGps}
+          loading={geoLoading}
+          isManual={isManual}
+        />
         <MapContainer
           center={[activeCenter.lat, activeCenter.lng]}
           zoom={DEFAULT_ZOOM}
@@ -151,6 +181,8 @@ export default function AnalysisPage() {
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <MapRefBridge mapRef={mapRef} flyTarget={flyTarget} />
+          <MapClickHandler onSelectLocation={handleMapClick} />
+          <UserMarker position={position} accuracy={accuracy} isManual={isManual} />
           {layers.showMarkers && <KulinerMarkers items={competitors} />}
           {layers.showCompetitorHeat && (
             <HeatmapLayer

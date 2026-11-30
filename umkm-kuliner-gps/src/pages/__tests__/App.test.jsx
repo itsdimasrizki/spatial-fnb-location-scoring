@@ -7,6 +7,7 @@ import { VISITS_STORAGE_KEY } from '../../utils/constants';
 
 const mockFlyTo = vi.fn();
 const mockOpenPopup = vi.fn();
+let mapClickCallback = null;
 
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }) => <div data-testid="leaflet-map">{children}</div>,
@@ -20,6 +21,10 @@ vi.mock('react-leaflet', () => ({
   }),
   Popup: ({ children }) => <div>{children}</div>,
   Rectangle: ({ children }) => <div data-testid="zone-rect">{children}</div>,
+  useMapEvents: (handlers) => {
+    mapClickCallback = handlers?.click || null;
+    return null;
+  },
   useMap: () => ({
     flyTo: mockFlyTo,
     getBounds: () => ({
@@ -45,6 +50,7 @@ describe('App End-to-End Routing & Bug Fixes (F8 & BUG-04/06/07/08)', () => {
     clearOverpassCache();
     mockFlyTo.mockClear();
     mockOpenPopup.mockClear();
+    mapClickCallback = null;
     window.history.pushState({}, '', '/');
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
@@ -119,6 +125,39 @@ describe('App End-to-End Routing & Bug Fixes (F8 & BUG-04/06/07/08)', () => {
 
     await waitFor(() => {
       expect(screen.getAllByTestId('zone-rect').length).toBeGreaterThan(0);
+    });
+  });
+
+  it('moves location when clicking the map and returns to GPS location when clicking Refresh Lokasi', async () => {
+    const getCurrentPosition = vi.fn((success) =>
+      success({ coords: { latitude: -6.2, longitude: 106.8, accuracy: 15 } })
+    );
+    Object.defineProperty(navigator, 'geolocation', {
+      value: { getCurrentPosition },
+      configurable: true,
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Koordinat:\s*-6\.2000,\s*106\.8000/)).toBeInTheDocument();
+    });
+
+    // Click on map to shift location
+    expect(mapClickCallback).toBeTypeOf('function');
+    mapClickCallback({ latlng: { lat: -6.25, lng: 106.85 } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Koordinat:\s*-6\.2500,\s*106\.8500/)).toBeInTheDocument();
+      expect(screen.getByText('Pin Manual')).toBeInTheDocument();
+    });
+
+    // Click floating Refresh Lokasi button to snap back to GPS
+    fireEvent.click(screen.getByRole('button', { name: /Refresh lokasi GPS/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Koordinat:\s*-6\.2000,\s*106\.8000/)).toBeInTheDocument();
+      expect(screen.queryByText('Pin Manual')).not.toBeInTheDocument();
     });
   });
 });

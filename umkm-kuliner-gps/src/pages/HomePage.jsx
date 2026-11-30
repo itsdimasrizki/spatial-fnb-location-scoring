@@ -7,6 +7,7 @@ import { useVisitStore } from '../hooks/useVisitStore';
 import SearchSidebar from '../components/SearchSidebar';
 import UserMarker from '../components/UserMarker';
 import KulinerMarkers from '../components/KulinerMarkers';
+import { MapClickHandler, RefreshLocationButton } from '../components/MapLocationControls';
 
 function MapFlyTo({ target }) {
   const map = useMap();
@@ -23,8 +24,15 @@ function MapFlyTo({ target }) {
 }
 
 export default function HomePage() {
-  const { position, accuracy, loading: geoLoading, error: geoError, detectLocation } =
-    useGeolocation();
+  const {
+    position,
+    accuracy,
+    loading: geoLoading,
+    error: geoError,
+    isManual,
+    detectLocation,
+    setManualPosition,
+  } = useGeolocation();
   const { data: results, loading: searchLoading, error: searchError, fetchKuliner } =
     useOverpass();
   const { recordVisit } = useVisitStore();
@@ -44,15 +52,32 @@ export default function HomePage() {
   useEffect(() => {
     if (position && !geoLoading) {
       const posKey = `${position.lat.toFixed(6)},${position.lng.toFixed(6)}`;
-      if (!geoError && lastRecordedGpsRef.current !== posKey) {
+      if (!geoError && !isManual && lastRecordedGpsRef.current !== posKey) {
         lastRecordedGpsRef.current = posKey;
         recordVisit(position.lat, position.lng, 'gps_detect');
       }
-      setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM });
+      if (!isManual) {
+        setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM });
+      }
       fetchKuliner(position.lat, position.lng, radius, kategori);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [position, geoError, geoLoading]);
+  }, [position, geoError, geoLoading, isManual]);
+
+  const handleMapClick = useCallback(
+    (lat, lng) => {
+      setSelectedId(null);
+      setManualPosition(lat, lng);
+    },
+    [setManualPosition]
+  );
+
+  const handleRefreshGps = useCallback(() => {
+    if (position) {
+      setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM, ts: Date.now() });
+    }
+    detectLocation();
+  }, [detectLocation, position]);
 
   const handleSearch = useCallback(() => {
     recordVisit(activeCenter.lat, activeCenter.lng, 'search');
@@ -82,11 +107,12 @@ export default function HomePage() {
         accuracy={accuracy}
         geoLoading={geoLoading}
         geoError={geoError}
+        isManual={isManual}
         radius={radius}
         onRadiusChange={setRadius}
         kategori={kategori}
         onKategoriChange={setKategori}
-        onDetectLocation={detectLocation}
+        onDetectLocation={handleRefreshGps}
         onSearch={handleSearch}
         results={results}
         searchLoading={searchLoading}
@@ -97,6 +123,11 @@ export default function HomePage() {
       />
 
       <div className="flex-1 h-1/2 md:h-full relative">
+        <RefreshLocationButton
+          onRefresh={handleRefreshGps}
+          loading={geoLoading}
+          isManual={isManual}
+        />
         <MapContainer
           center={[activeCenter.lat, activeCenter.lng]}
           zoom={DEFAULT_ZOOM}
@@ -107,10 +138,12 @@ export default function HomePage() {
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <MapFlyTo target={flyTarget} />
-          <UserMarker position={position} accuracy={accuracy} />
+          <MapClickHandler onSelectLocation={handleMapClick} />
+          <UserMarker position={position} accuracy={accuracy} isManual={isManual} />
           <Circle
             center={[activeCenter.lat, activeCenter.lng]}
             radius={radius}
+            interactive={false}
             pathOptions={{ color: '#2563eb', dashArray: '6 6', fillOpacity: 0.08 }}
           />
           <KulinerMarkers

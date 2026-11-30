@@ -7,6 +7,7 @@ export default function SearchSidebar({
   accuracy,
   geoLoading,
   geoError,
+  isManual = false,
   radius,
   onRadiusChange,
   kategori,
@@ -47,9 +48,18 @@ export default function SearchSidebar({
         )}
 
         {position && !geoError && (
-          <p className="text-xs text-slate-500">
-            Koordinat: {position.lat.toFixed(4)}, {position.lng.toFixed(4)}
-          </p>
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+            <span>
+              Koordinat: {position.lat.toFixed(4)}, {position.lng.toFixed(4)}
+            </span>
+            <span
+              className={`font-medium ${
+                isManual ? 'text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded' : 'text-slate-400'
+              }`}
+            >
+              {isManual ? 'Pin Manual' : 'Klik peta untuk geser'}
+            </span>
+          </div>
         )}
 
         <div className="grid grid-cols-2 gap-2">
