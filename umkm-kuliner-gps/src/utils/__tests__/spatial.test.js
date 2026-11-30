@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { haversine } from '../haversine';
-import { generateGrid } from '../grid';
+import { generateGrid, MAX_GRID_CELLS } from '../grid';
 import { formatDistance, getScoreInfo } from '../formatters';
 
 describe('haversine (F4)', () => {
@@ -12,7 +12,7 @@ describe('haversine (F4)', () => {
   });
 });
 
-describe('generateGrid (F4)', () => {
+describe('generateGrid (F4 & BUG-09)', () => {
   it('generates 200m grid cells with center and bounds within bounding box', () => {
     const cells = generateGrid(
       { south: -7.8000, north: -7.7960, west: 110.3650, east: 110.3690 },
@@ -28,6 +28,13 @@ describe('generateGrid (F4)', () => {
     expect(generateGrid({ south: -7.79, north: -7.80, west: 110.36, east: 110.37 }, 200)).toEqual([]);
     expect(generateGrid({ south: -7.80, north: -7.79, west: 110.37, east: 110.36 }, 200)).toEqual([]);
     expect(generateGrid({ south: -7.80, north: -7.79, west: 110.36, east: 110.37 }, 0)).toEqual([]);
+  });
+
+  it('caps total cells at MAX_GRID_CELLS on extreme zoom-out bounds to prevent UI freeze (BUG-09)', () => {
+    const hugeBounds = { south: -8.5, north: -6.0, west: 106.0, east: 111.0 };
+    const cells = generateGrid(hugeBounds, 200);
+    expect(cells.length).toBeGreaterThan(0);
+    expect(cells.length).toBeLessThanOrEqual(MAX_GRID_CELLS);
   });
 });
 

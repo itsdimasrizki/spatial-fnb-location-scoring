@@ -17,7 +17,8 @@
     "react-dom": "^19.1.0",
     "react-leaflet": "^5.0.0",
     "react-leaflet-cluster": "^3.1.1",
-    "react-router-dom": "^7.6.0"
+    "react-router-dom": "^7.6.0",
+    "spatial-fnb-location-scoring": "file:.."
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",

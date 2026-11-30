@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { MapContainer, TileLayer, Circle, useMap } from 'react-leaflet';
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../utils/constants';
 import { useGeolocation } from '../hooks/useGeolocation';
@@ -33,6 +33,7 @@ export default function HomePage() {
   const [kategori, setKategori] = useState('all');
   const [selectedId, setSelectedId] = useState(null);
   const [flyTarget, setFlyTarget] = useState(null);
+  const lastRecordedGpsRef = useRef(null);
 
   const activeCenter = position || { lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] };
 
@@ -41,13 +42,17 @@ export default function HomePage() {
   }, [detectLocation]);
 
   useEffect(() => {
-    if (position) {
-      recordVisit(position.lat, position.lng, 'gps_detect');
+    if (position && !geoLoading) {
+      const posKey = `${position.lat.toFixed(6)},${position.lng.toFixed(6)}`;
+      if (!geoError && lastRecordedGpsRef.current !== posKey) {
+        lastRecordedGpsRef.current = posKey;
+        recordVisit(position.lat, position.lng, 'gps_detect');
+      }
       setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM });
       fetchKuliner(position.lat, position.lng, radius, kategori);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [position]);
+  }, [position, geoError, geoLoading]);
 
   const handleSearch = useCallback(() => {
     recordVisit(activeCenter.lat, activeCenter.lng, 'search');
@@ -110,6 +115,7 @@ export default function HomePage() {
           />
           <KulinerMarkers
             items={results}
+            selectedId={selectedId}
             onSelectMarker={handleSelectItem}
             onClickRoute={handleClickRoute}
           />

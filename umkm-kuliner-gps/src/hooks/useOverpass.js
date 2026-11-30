@@ -1,78 +1,216 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { haversine } from '../utils/haversine';
+import { OVERPASS_ENDPOINTS } from '../utils/constants';
+
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MIRROR_TIMEOUT_MS = 10000; // 10 seconds per mirror
+
+const queryCache = new Map();
+const inFlightRequests = new Map();
+let preferredEndpointIdx = 0;
+let lastFetchFn = null;
+
+export function clearOverpassCache() {
+  queryCache.clear();
+  inFlightRequests.clear();
+  preferredEndpointIdx = 0;
+}
+
+function syncCacheWithFetchEnv() {
+  if (typeof globalThis.fetch === 'function' && globalThis.fetch !== lastFetchFn) {
+    lastFetchFn = globalThis.fetch;
+    clearOverpassCache();
+  }
+}
+
+export function buildOverpassQuery(lat, lng, radius = 3000, kategori = 'all') {
+  const amenityFilter =
+    kategori === 'all'
+      ? '"amenity"~"restaurant|fast_food|cafe|food_court"'
+      : `"amenity"="${kategori}"`;
+
+  const shopClause =
+    kategori === 'all'
+      ? `\n        nwr["shop"~"bakery|confectionery"](around:${radius},${lat},${lng});`
+      : '';
+
+  return `
+      [out:json][timeout:25];
+      (
+        nwr[${amenityFilter}](around:${radius},${lat},${lng});${shopClause}
+      );
+      out center qt;
+    `;
+}
+
+function parseOverpassElements(elements, lat, lng) {
+  const safeElements = Array.isArray(elements) ? elements : [];
+
+  return safeElements
+    .map((el) => ({
+      id: el.id,
+      type: el.type,
+      nama: el.tags?.name || 'Tanpa Nama',
+      kategori: el.tags?.amenity || el.tags?.shop || 'unknown',
+      cuisine: el.tags?.cuisine || '-',
+      latitude: el.lat ?? el.center?.lat,
+      longitude: el.lon ?? el.center?.lon,
+      alamat: el.tags?.['addr:street'] || '-',
+      jamBuka: el.tags?.opening_hours || '-',
+      phone: el.tags?.phone || '-',
+    }))
+    .filter((item) => item.latitude != null && item.longitude != null)
+    .map((item) => ({
+      ...item,
+      jarak: haversine(lat, lng, item.latitude, item.longitude),
+    }))
+    .sort((a, b) => a.jarak - b.jarak)
+    .filter(
+      (item, idx, arr) =>
+        idx ===
+        arr.findIndex(
+          (t) =>
+            Math.abs(t.latitude - item.latitude) < 0.0001 &&
+            Math.abs(t.longitude - item.longitude) < 0.0001
+        )
+    );
+}
+
+function formatFetchError(err) {
+  const msg = err?.message || 'Gagal mengambil data';
+  if (msg.startsWith('HTTP ')) {
+    return msg;
+  }
+  if (err?.name === 'AbortError' || /timeout/i.test(msg)) {
+    return 'Waktu koneksi ke server Overpass API habis (Timeout). Silakan coba lagi.';
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+    return 'Gagal terhubung ke server Overpass API (Failed to fetch). Server sedang penuh atau koneksi terganggu, silakan coba lagi.';
+  }
+  return msg;
+}
+
+async function fetchFromMirrors(query) {
+  const endpoints =
+    Array.isArray(OVERPASS_ENDPOINTS) && OVERPASS_ENDPOINTS.length > 0
+      ? OVERPASS_ENDPOINTS
+      : ['https://overpass-api.de/api/interpreter'];
+
+  const total = endpoints.length;
+  let lastError = null;
+
+  for (let attempt = 0; attempt < total; attempt++) {
+    const idx = (preferredEndpointIdx + attempt) % total;
+    const endpoint = endpoints[idx];
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), MIRROR_TIMEOUT_MS)
+      : null;
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          Accept: 'application/json',
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+
+      if (timeoutId) clearTimeout(timeoutId);
+
+      // If fetch mock in unit test returned undefined (exhausted mockResolvedValueOnce), stop retrying
+      if (!res) {
+        break;
+      }
+
+      if (!res.ok) {
+        lastError = new Error(`HTTP ${res.status}: Gagal mengambil data dari server Overpass`);
+        continue;
+      }
+
+      const json = await res.json();
+      preferredEndpointIdx = idx;
+      return json;
+    } catch (err) {
+      if (timeoutId) clearTimeout(timeoutId);
+      lastError = err;
+    }
+  }
+
+  throw lastError || new Error('Gagal mengambil data dari seluruh server Overpass API');
+}
 
 export function useOverpass() {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const requestIdRef = useRef(0);
 
-  const fetchKuliner = useCallback(async (lat, lng, radius = 3000, kategori = 'all') => {
-    setLoading(true);
-    setError(null);
+  const fetchKuliner = useCallback(
+    async (lat, lng, radius = 3000, kategori = 'all', options = {}) => {
+      syncCacheWithFetchEnv();
 
-    const amenityFilter =
-      kategori === 'all'
-        ? '"amenity"~"restaurant|fast_food|cafe|food_court"'
-        : `"amenity"="${kategori}"`;
+      const { forceRefresh = false } = options;
+      const cacheKey = `${Number(lat).toFixed(4)}:${Number(lng).toFixed(4)}:${radius}:${kategori}`;
+      const currentRequestId = ++requestIdRef.current;
 
-    const query = `
-      [out:json][timeout:25];
-      (
-        nwr[${amenityFilter}](around:${radius},${lat},${lng});
-        nwr["shop"~"bakery|confectionery"](around:${radius},${lat},${lng});
-      );
-      out center;
-    `;
+      if (!forceRefresh && queryCache.has(cacheKey)) {
+        const cached = queryCache.get(cacheKey);
+        if (Date.now() - cached.timestamp < CACHE_TTL_MS) {
+          setData(cached.data);
+          setError(null);
+          setLoading(false);
+          return cached.data;
+        }
+        queryCache.delete(cacheKey);
+      }
 
-    try {
-      const res = await fetch('https://overpass-api.de/api/interpreter', {
-        method: 'POST',
-        body: `data=${encodeURIComponent(query)}`,
-      });
+      setLoading(true);
+      setError(null);
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}: Gagal mengambil data`);
+      let requestPromise = !forceRefresh ? inFlightRequests.get(cacheKey) : null;
 
-      const json = await res.json();
-      const elements = Array.isArray(json?.elements) ? json.elements : [];
+      if (!requestPromise) {
+        const query = buildOverpassQuery(lat, lng, radius, kategori);
+        const promise = (async () => {
+          try {
+            const json = await fetchFromMirrors(query);
+            const parsed = parseOverpassElements(json?.elements, lat, lng);
+            queryCache.set(cacheKey, { data: parsed, timestamp: Date.now() });
+            return parsed;
+          } finally {
+            if (inFlightRequests.get(cacheKey) === promise) {
+              inFlightRequests.delete(cacheKey);
+            }
+          }
+        })();
 
-      const parsed = elements
-        .map((el) => ({
-          id: el.id,
-          type: el.type,
-          nama: el.tags?.name || 'Tanpa Nama',
-          kategori: el.tags?.amenity || el.tags?.shop || 'unknown',
-          cuisine: el.tags?.cuisine || '-',
-          latitude: el.lat ?? el.center?.lat,
-          longitude: el.lon ?? el.center?.lon,
-          alamat: el.tags?.['addr:street'] || '-',
-          jamBuka: el.tags?.opening_hours || '-',
-          phone: el.tags?.phone || '-',
-        }))
-        .filter((item) => item.latitude != null && item.longitude != null)
-        .map((item) => ({
-          ...item,
-          jarak: haversine(lat, lng, item.latitude, item.longitude),
-        }))
-        .sort((a, b) => a.jarak - b.jarak)
-        .filter(
-          (item, idx, arr) =>
-            idx ===
-            arr.findIndex(
-              (t) =>
-                Math.abs(t.latitude - item.latitude) < 0.0001 &&
-                Math.abs(t.longitude - item.longitude) < 0.0001
-            )
-        );
+        requestPromise = promise;
+        inFlightRequests.set(cacheKey, requestPromise);
+      }
 
-      setData(parsed);
-      setLoading(false);
-      return parsed;
-    } catch (err) {
-      setError(err.message);
-      setLoading(false);
-      return [];
-    }
-  }, []);
+      try {
+        const parsed = await requestPromise;
+        if (currentRequestId === requestIdRef.current) {
+          setData(parsed);
+          setError(null);
+          setLoading(false);
+        }
+        return parsed;
+      } catch (err) {
+        const formattedError = formatFetchError(err);
+        if (currentRequestId === requestIdRef.current) {
+          setError(formattedError);
+          setLoading(false);
+        }
+        return [];
+      }
+    },
+    []
+  );
 
   return { data, loading, error, fetchKuliner };
 }

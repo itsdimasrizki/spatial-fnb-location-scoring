@@ -1,16 +1,27 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { forwardRef, useImperativeHandle } from 'react';
 import App from '../../App';
+import { clearOverpassCache } from '../../hooks/useOverpass';
+import { VISITS_STORAGE_KEY } from '../../utils/constants';
+
+const mockFlyTo = vi.fn();
+const mockOpenPopup = vi.fn();
 
 vi.mock('react-leaflet', () => ({
   MapContainer: ({ children }) => <div data-testid="leaflet-map">{children}</div>,
   TileLayer: () => <div data-testid="tile-layer" />,
   Circle: () => <div data-testid="radius-circle" />,
-  Marker: ({ children }) => <div data-testid="marker">{children}</div>,
+  Marker: forwardRef(({ children }, ref) => {
+    useImperativeHandle(ref, () => ({
+      openPopup: mockOpenPopup,
+    }));
+    return <div data-testid="marker">{children}</div>;
+  }),
   Popup: ({ children }) => <div>{children}</div>,
   Rectangle: ({ children }) => <div data-testid="zone-rect">{children}</div>,
   useMap: () => ({
-    flyTo: vi.fn(),
+    flyTo: mockFlyTo,
     getBounds: () => ({
       getSouth: () => -7.805,
       getNorth: () => -7.785,
@@ -26,21 +37,88 @@ vi.mock('react-leaflet-cluster', () => ({
   default: ({ children }) => <div data-testid="marker-cluster">{children}</div>,
 }));
 
-describe('App End-to-End Routing & Pages (F8)', () => {
+describe('App End-to-End Routing & Bug Fixes (F8 & BUG-04/06/07/08)', () => {
+  const originalGeolocation = navigator.geolocation;
+
   beforeEach(() => {
+    localStorage.clear();
+    clearOverpassCache();
+    mockFlyTo.mockClear();
+    mockOpenPopup.mockClear();
+    window.history.pushState({}, '', '/');
+
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
-      json: async () => ({ elements: [] }),
+      json: async () => ({
+        elements: [
+          {
+            id: 501,
+            type: 'node',
+            lat: -7.796,
+            lon: 110.37,
+            tags: { name: 'Gudeg Yu Djum', amenity: 'restaurant', cuisine: 'javanese' },
+          },
+        ],
+      }),
     });
   });
 
-  it('renders navbar, HomePage by default, and navigates to AnalysisPage', () => {
+  afterEach(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      value: originalGeolocation,
+      configurable: true,
+    });
+    vi.restoreAllMocks();
+  });
+
+  it('renders navbar, HomePage by default, does not record fake gps_detect on GPS error (BUG-07), opens marker popup on item click (BUG-08), and navigates to AnalysisPage', async () => {
     render(<App />);
     expect(screen.getByText(/UMKM Kuliner GPS/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Lokasi Saya/i })).toBeInTheDocument();
 
+    const itemHeading = await screen.findAllByText(/Gudeg Yu Djum/i);
+    expect(itemHeading.length).toBeGreaterThan(0);
+
+    // Since navigator.geolocation is unsupported in default jsdom, geoError is set -> should not record fake gps_detect
+    const storedAfterMount = JSON.parse(localStorage.getItem(VISITS_STORAGE_KEY) || '[]');
+    expect(storedAfterMount.filter((v) => v.action === 'gps_detect')).toHaveLength(0);
+
+    // Clicking item in result list should flyTo and open marker popup (BUG-08)
+    fireEvent.click(itemHeading[0]);
+    await waitFor(() => {
+      expect(mockOpenPopup).toHaveBeenCalled();
+    });
+
     fireEvent.click(screen.getByRole('link', { name: /Analisis/i }));
-    expect(screen.getByRole('button', { name: /Hitung Zona/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Hitung Zona/i })).not.toBeDisabled();
+    });
     expect(screen.getByRole('button', { name: /Simulasi/i })).toBeInTheDocument();
+  });
+
+  it('syncs AnalysisPage map viewport and zone calculation with non-Yogyakarta GPS position without double fetch (BUG-04 & BUG-06)', async () => {
+    const getCurrentPosition = vi.fn((success) =>
+      success({ coords: { latitude: -6.2, longitude: 106.8, accuracy: 15 } })
+    );
+    Object.defineProperty(navigator, 'geolocation', {
+      value: { getCurrentPosition },
+      configurable: true,
+    });
+
+    window.history.pushState({}, '', '/analysis');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(mockFlyTo).toHaveBeenCalledWith([-6.2, 106.8], 14, { duration: 0.6 });
+    });
+
+    // Generate simulation at (-6.2, 106.8) and calculate zones even though getBounds mock returns Yogyakarta (-7.79)
+    fireEvent.click(screen.getByRole('button', { name: /Generate Simulasi/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Hitung Zona/i }));
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('zone-rect').length).toBeGreaterThan(0);
+    });
   });
 });

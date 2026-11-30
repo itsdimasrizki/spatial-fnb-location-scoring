@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AnalysisSidebar from '../AnalysisSidebar';
 
-describe('AnalysisSidebar, TopZonesList, and Legend (F7/F8)', () => {
+describe('AnalysisSidebar, TopZonesList, and Legend (F7/F8 & BUG-05)', () => {
   const sampleZones = [
     {
       center: [-7.7956, 110.3695],
@@ -59,5 +59,25 @@ describe('AnalysisSidebar, TopZonesList, and Legend (F7/F8)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Reset/i }));
     expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays error message and calls onRetryFetch when Muat Ulang Data is clicked (BUG-05)', () => {
+    const onRetryFetch = vi.fn();
+
+    render(
+      <AnalysisSidebar
+        layers={{ showMarkers: true }}
+        competitorCount={0}
+        visitCount={0}
+        loading={false}
+        error="Gagal terhubung ke server Overpass API"
+        onRetryFetch={onRetryFetch}
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Gagal terhubung ke server Overpass API/i);
+    const retryBtn = screen.getByRole('button', { name: /Muat Ulang Data/i });
+    fireEvent.click(retryBtn);
+    expect(onRetryFetch).toHaveBeenCalledTimes(1);
   });
 });

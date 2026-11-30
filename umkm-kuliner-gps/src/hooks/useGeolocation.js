@@ -7,10 +7,16 @@ export function useGeolocation() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  const updatePosition = useCallback((lat, lng) => {
+    setPosition((prev) =>
+      prev && prev.lat === lat && prev.lng === lng ? prev : { lat, lng }
+    );
+  }, []);
+
   const detectLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setError('GPS tidak didukung browser ini');
-      setPosition({ lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] });
+      updatePosition(DEFAULT_CENTER[0], DEFAULT_CENTER[1]);
       return;
     }
 
@@ -20,18 +26,18 @@ export function useGeolocation() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude, accuracy: acc } = pos.coords;
-        setPosition({ lat: latitude, lng: longitude });
+        updatePosition(latitude, longitude);
         setAccuracy(Math.round(acc));
         setLoading(false);
       },
       (err) => {
         setError(err.message);
-        setPosition({ lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] });
+        updatePosition(DEFAULT_CENTER[0], DEFAULT_CENTER[1]);
         setLoading(false);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
-  }, []);
+  }, [updatePosition]);
 
   return { position, accuracy, loading, error, detectLocation };
 }

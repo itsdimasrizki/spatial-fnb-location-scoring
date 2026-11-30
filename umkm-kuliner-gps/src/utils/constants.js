@@ -1,6 +1,13 @@
 export const DEFAULT_CENTER = [-7.7956, 110.3695]; // Yogyakarta
 export const DEFAULT_ZOOM = 14;
 
+export const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+
 export const RADIUS_OPTIONS = [
   { label: '500 m', value: 500 },
   { label: '1 km', value: 1000 },

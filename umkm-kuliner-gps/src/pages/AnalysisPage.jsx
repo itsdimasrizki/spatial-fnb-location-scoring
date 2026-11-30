@@ -24,7 +24,7 @@ function MapRefBridge({ mapRef, flyTarget }) {
 
   useEffect(() => {
     if (flyTarget) {
-      map.flyTo([flyTarget.lat, flyTarget.lng], flyTarget.zoom || 16, { duration: 0.6 });
+      map.flyTo([flyTarget.lat, flyTarget.lng], flyTarget.zoom || DEFAULT_ZOOM, { duration: 0.6 });
     }
   }, [map, flyTarget]);
 
@@ -32,8 +32,8 @@ function MapRefBridge({ mapRef, flyTarget }) {
 }
 
 export default function AnalysisPage() {
-  const { position, detectLocation } = useGeolocation();
-  const { data: competitors, loading, fetchKuliner } = useOverpass();
+  const { position, loading: geoLoading, detectLocation } = useGeolocation();
+  const { data: competitors, loading, error, fetchKuliner } = useOverpass();
   const { visits, clearVisits, loadSimulatedData } = useVisitStore();
   const { calculateZones } = useScoring();
 
@@ -54,7 +54,13 @@ export default function AnalysisPage() {
   }, [detectLocation]);
 
   useEffect(() => {
-    fetchKuliner(activeCenter.lat, activeCenter.lng, 3000, 'all');
+    if (!position || geoLoading) return;
+    setFlyTarget({ lat: position.lat, lng: position.lng, zoom: DEFAULT_ZOOM });
+    fetchKuliner(position.lat, position.lng, 3000, 'all');
+  }, [position, geoLoading, fetchKuliner]);
+
+  const handleRetryFetch = useCallback(() => {
+    fetchKuliner(activeCenter.lat, activeCenter.lng, 3000, 'all', { forceRefresh: true });
   }, [activeCenter.lat, activeCenter.lng, fetchKuliner]);
 
   const competitorHeatPoints = useMemo(
@@ -72,12 +78,34 @@ export default function AnalysisPage() {
   }, []);
 
   const handleCalculateZones = useCallback(() => {
-    const bounds = mapRef.current?.getBounds?.() || {
-      south: activeCenter.lat - 0.015,
-      north: activeCenter.lat + 0.015,
-      west: activeCenter.lng - 0.015,
-      east: activeCenter.lng + 0.015,
-    };
+    const rawBounds = mapRef.current?.getBounds?.();
+    let bounds = rawBounds
+      ? typeof rawBounds.getSouth === 'function'
+        ? {
+            south: rawBounds.getSouth(),
+            north: rawBounds.getNorth(),
+            west: rawBounds.getWest(),
+            east: rawBounds.getEast(),
+          }
+        : rawBounds
+      : null;
+
+    const containsActiveCenter =
+      bounds &&
+      activeCenter.lat >= bounds.south - 0.05 &&
+      activeCenter.lat <= bounds.north + 0.05 &&
+      activeCenter.lng >= bounds.west - 0.05 &&
+      activeCenter.lng <= bounds.east + 0.05;
+
+    if (!bounds || !containsActiveCenter) {
+      bounds = {
+        south: activeCenter.lat - 0.015,
+        north: activeCenter.lat + 0.015,
+        west: activeCenter.lng - 0.015,
+        east: activeCenter.lng + 0.015,
+      };
+    }
+
     const scored = calculateZones(bounds, competitors, visits);
     setZones(scored);
   }, [activeCenter.lat, activeCenter.lng, calculateZones, competitors, visits]);
@@ -107,6 +135,8 @@ export default function AnalysisPage() {
         competitorCount={competitors.length}
         visitCount={visits.length}
         loading={loading}
+        error={error}
+        onRetryFetch={handleRetryFetch}
         onSelectZone={handleSelectZone}
       />
 

@@ -1,4 +1,4 @@
-import { BarChart3, Sparkles, Trash2, Layers } from 'lucide-react';
+import { BarChart3, Sparkles, Trash2, Layers, RefreshCw } from 'lucide-react';
 import TopZonesList from './TopZonesList';
 import Legend from './Legend';
 
@@ -19,6 +19,8 @@ export default function AnalysisSidebar({
   competitorCount = 0,
   visitCount = 0,
   loading = false,
+  error = null,
+  onRetryFetch,
   onSelectZone,
 }) {
   return (
@@ -49,13 +51,35 @@ export default function AnalysisSidebar({
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
             <span className="text-slate-500 block">Kompetitor</span>
-            <strong className="text-slate-900 text-sm">{competitorCount}</strong>
+            <strong className="text-slate-900 text-sm">
+              {loading ? 'Memuat...' : competitorCount}
+            </strong>
           </div>
           <div className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
             <span className="text-slate-500 block">Titik Minat</span>
             <strong className="text-slate-900 text-sm">{visitCount}</strong>
           </div>
         </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5 space-y-1.5"
+          >
+            <p>{error}</p>
+            {onRetryFetch && (
+              <button
+                type="button"
+                onClick={onRetryFetch}
+                disabled={loading}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-red-600 text-white font-medium hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Muat Ulang Data
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2">
           <button

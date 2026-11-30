@@ -1,0 +1,36 @@
+# Dependencies & caches
+node_modules/
+**/node_modules/
+.vite/
+.vite-temp/
+.vitest-cache/
+.npm/
+
+# Build output
+dist/
+**/dist/
+dist-ssr/
+
+# Internal docs & temporary audit files
+docs/
+find_bug.md
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment & local config
+.env
+.env.*
+*.local
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

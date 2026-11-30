@@ -1,6 +1,9 @@
 {
   "name": "spatial-fnb-location-scoring",
   "private": true,
+  "workspaces": [
+    "umkm-kuliner-gps"
+  ],
   "scripts": {
     "dev": "npm --prefix umkm-kuliner-gps run dev",
     "build": "npm --prefix umkm-kuliner-gps run build",

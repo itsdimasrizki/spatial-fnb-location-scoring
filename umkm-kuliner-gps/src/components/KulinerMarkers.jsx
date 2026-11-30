@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Marker, Popup } from 'react-leaflet';
 import MarkerClusterGroup from 'react-leaflet-cluster';
 import L from 'leaflet';
@@ -10,7 +11,20 @@ const kulinerIcon = L.divIcon({
   iconAnchor: [13, 13],
 });
 
-export default function KulinerMarkers({ items = [], onSelectMarker, onClickRoute }) {
+export default function KulinerMarkers({
+  items = [],
+  selectedId = null,
+  onSelectMarker,
+  onClickRoute,
+}) {
+  const markerRefs = useRef({});
+
+  useEffect(() => {
+    if (selectedId != null && markerRefs.current[selectedId]) {
+      markerRefs.current[selectedId].openPopup?.();
+    }
+  }, [selectedId, items]);
+
   if (!items || items.length === 0) return null;
 
   return (
@@ -18,6 +32,13 @@ export default function KulinerMarkers({ items = [], onSelectMarker, onClickRout
       {items.map((item) => (
         <Marker
           key={`${item.type || 'poi'}-${item.id}`}
+          ref={(el) => {
+            if (el) {
+              markerRefs.current[item.id] = el;
+            } else {
+              delete markerRefs.current[item.id];
+            }
+          }}
           position={[item.latitude, item.longitude]}
           icon={kulinerIcon}
           eventHandlers={{
