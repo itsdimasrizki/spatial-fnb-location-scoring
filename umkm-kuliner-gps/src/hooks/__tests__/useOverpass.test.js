@@ -204,4 +204,60 @@ describe('useOverpass (F3 & BUG-01/02/03)', () => {
     expect(returned[0].nama).toBe('Bakmi Backup');
     expect(result.current.error).toBeNull();
   });
+
+  it('fails over when a mirror returns HTTP 200 XML/HTML or JSON error payload', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        text: async () => '<?xml version="1.0" encoding="UTF-8"?><html><body>Error</body></html>',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        text: async () => JSON.stringify({ error: 'Rate limit exceeded' }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            elements: [
+              {
+                id: 88,
+                type: 'node',
+                lat: -7.7959,
+                lon: 110.3697,
+                tags: { name: 'Angkringan Mirror', amenity: 'restaurant' },
+              },
+            ],
+          }),
+      });
+
+    const { result } = renderHook(() => useOverpass());
+    let returned;
+    await act(async () => {
+      returned = await result.current.fetchKuliner(-7.7956, 110.3695, 1000, 'all');
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(returned).toHaveLength(1);
+    expect(returned[0].nama).toBe('Angkringan Mirror');
+    expect(result.current.error).toBeNull();
+  });
+
+  it('shows a user-friendly error message instead of raw SyntaxError when all mirrors return XML', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      text: async () => '<?xml version="1.0" encoding="UTF-8"?><html><body>OSM3S Error</body></html>',
+    });
+
+    const { result } = renderHook(() => useOverpass());
+    let returned;
+    await act(async () => {
+      returned = await result.current.fetchKuliner(-7.7956, 110.3695, 1000, 'all');
+    });
+
+    expect(returned).toEqual([]);
+    expect(result.current.error).toMatch(/XML\/HTML tidak valid/i);
+    expect(result.current.error).not.toMatch(/Unexpected token/i);
+  });
 });

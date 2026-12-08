@@ -3,7 +3,7 @@ import { haversine } from '../utils/haversine';
 import { OVERPASS_ENDPOINTS } from '../utils/constants';
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const MIRROR_TIMEOUT_MS = 12000; // 12 seconds per mirror
+const MIRROR_TIMEOUT_MS = 18000; // 18 seconds per mirror (> Overpass [timeout:15])
 
 const queryCache = new Map();
 const inFlightRequests = new Map();
@@ -103,7 +103,36 @@ function formatFetchError(err) {
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
     return 'Gagal terhubung ke server Overpass API (Failed to fetch). Server sedang penuh atau koneksi terganggu, silakan coba lagi.';
   }
+  if (
+    err?.name === 'SyntaxError' ||
+    /unexpected token|not valid json|xml\/html|respons kosong/i.test(msg)
+  ) {
+    return 'Server Overpass API mengembalikan respons XML/HTML tidak valid (sedang bermasalah). Silakan coba lagi.';
+  }
   return msg;
+}
+
+async function parseOverpassResponse(res) {
+  // Read as text when available so HTTP 200 XML/HTML error pages fail cleanly with a clear error
+  if (typeof res.text === 'function') {
+    const rawText = await res.text();
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      throw new Error('Server Overpass API mengembalikan respons kosong');
+    }
+    if (trimmed.startsWith('<')) {
+      throw new Error(
+        'Server Overpass API mengembalikan respons XML/HTML tidak valid (bukan JSON)'
+      );
+    }
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      throw new Error('Server Overpass API mengembalikan respons bukan JSON yang valid');
+    }
+  }
+
+  return res.json();
 }
 
 async function fetchFromMirrors(query) {
@@ -147,7 +176,14 @@ async function fetchFromMirrors(query) {
         continue;
       }
 
-      const json = await res.json();
+      const json = await parseOverpassResponse(res);
+      if (
+        json?.error &&
+        (!Array.isArray(json.elements) || json.elements.length === 0)
+      ) {
+        lastError = new Error(`Server Overpass menolak permintaan: ${json.error}`);
+        continue;
+      }
       if (
         json?.remark &&
         /error|timed out|timeout/i.test(json.remark) &&

@@ -11,9 +11,12 @@ dist/
 **/dist/
 dist-ssr/
 
-# Internal docs & temporary audit files
+# Internal docs, markdown (except README.md) & PDF files
 docs/
-find_bug.md
+*.md
+!README.md
+!readme.md
+*.pdf
 
 # Logs
 logs/
