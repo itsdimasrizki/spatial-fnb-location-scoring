@@ -160,4 +160,42 @@ describe('App End-to-End Routing & Bug Fixes (F8 & BUG-04/06/07/08)', () => {
       expect(screen.queryByText('Pin Manual')).not.toBeInTheDocument();
     });
   });
+
+  it('retries Overpass fetch when Generate Simulasi is clicked after an HTTP 504 error on AnalysisPage', async () => {
+    vi.restoreAllMocks();
+    let callCount = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      callCount += 1;
+      if (callCount <= 4) {
+        return { ok: false, status: 504 };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          elements: [
+            {
+              id: 601,
+              type: 'node',
+              lat: -7.796,
+              lon: 110.37,
+              tags: { name: 'Kopi Pulih', amenity: 'cafe' },
+            },
+          ],
+        }),
+      };
+    });
+
+    window.history.pushState({}, '', '/analysis');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/HTTP 504/i);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Generate Simulasi/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
 });

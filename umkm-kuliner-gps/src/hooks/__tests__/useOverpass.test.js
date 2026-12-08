@@ -163,4 +163,45 @@ describe('useOverpass (F3 & BUG-01/02/03)', () => {
     });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('builds fast bounding-box Overpass queries and fails over when a mirror returns a runtime timeout remark', async () => {
+    const query = buildOverpassQuery(-7.7956, 110.3695, 3000, 'all');
+    expect(query).toContain('[timeout:15]');
+    expect(query).not.toContain('around:');
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          elements: [],
+          remark: 'runtime error: Query timed out in "recurse" after 15 seconds.',
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          elements: [
+            {
+              id: 77,
+              type: 'node',
+              lat: -7.7958,
+              lon: 110.3696,
+              tags: { name: 'Bakmi Backup', amenity: 'restaurant' },
+            },
+          ],
+        }),
+      });
+
+    const { result } = renderHook(() => useOverpass());
+    let returned;
+    await act(async () => {
+      returned = await result.current.fetchKuliner(-7.7956, 110.3695, 3000, 'all');
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(returned).toHaveLength(1);
+    expect(returned[0].nama).toBe('Bakmi Backup');
+    expect(result.current.error).toBeNull();
+  });
 });

@@ -137,7 +137,10 @@ export default function AnalysisPage() {
 
   const handleSimulate = useCallback(() => {
     loadSimulatedData(activeCenter.lat, activeCenter.lng, 500);
-  }, [activeCenter.lat, activeCenter.lng, loadSimulatedData]);
+    if (error && !loading) {
+      fetchKuliner(activeCenter.lat, activeCenter.lng, 3000, 'all', { forceRefresh: true });
+    }
+  }, [activeCenter.lat, activeCenter.lng, error, loading, fetchKuliner, loadSimulatedData]);
 
   const handleReset = useCallback(() => {
     clearVisits();

@@ -3,7 +3,7 @@ import { haversine } from '../utils/haversine';
 import { OVERPASS_ENDPOINTS } from '../utils/constants';
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const MIRROR_TIMEOUT_MS = 10000; // 10 seconds per mirror
+const MIRROR_TIMEOUT_MS = 12000; // 12 seconds per mirror
 
 const queryCache = new Map();
 const inFlightRequests = new Map();
@@ -23,7 +23,23 @@ function syncCacheWithFetchEnv() {
   }
 }
 
+function buildBoundingBox(lat, lng, radius) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  const numRadius = Number(radius);
+  const latDelta = numRadius / 111320;
+  const lngDelta = numRadius / (111320 * Math.max(Math.cos((numLat * Math.PI) / 180), 0.01));
+
+  return [
+    (numLat - latDelta).toFixed(6),
+    (numLng - lngDelta).toFixed(6),
+    (numLat + latDelta).toFixed(6),
+    (numLng + lngDelta).toFixed(6),
+  ].join(',');
+}
+
 export function buildOverpassQuery(lat, lng, radius = 3000, kategori = 'all') {
+  const bbox = buildBoundingBox(lat, lng, radius);
   const amenityFilter =
     kategori === 'all'
       ? '"amenity"~"restaurant|fast_food|cafe|food_court"'
@@ -31,13 +47,13 @@ export function buildOverpassQuery(lat, lng, radius = 3000, kategori = 'all') {
 
   const shopClause =
     kategori === 'all'
-      ? `\n        nwr["shop"~"bakery|confectionery"](around:${radius},${lat},${lng});`
+      ? `\n        nwr["shop"~"bakery|confectionery"](${bbox});`
       : '';
 
   return `
-      [out:json][timeout:25];
+      [out:json][timeout:15];
       (
-        nwr[${amenityFilter}](around:${radius},${lat},${lng});${shopClause}
+        nwr[${amenityFilter}](${bbox});${shopClause}
       );
       out center qt;
     `;
@@ -132,6 +148,15 @@ async function fetchFromMirrors(query) {
       }
 
       const json = await res.json();
+      if (
+        json?.remark &&
+        /error|timed out|timeout/i.test(json.remark) &&
+        (!Array.isArray(json.elements) || json.elements.length === 0)
+      ) {
+        lastError = new Error('HTTP 504: Gagal mengambil data dari server Overpass');
+        continue;
+      }
+
       preferredEndpointIdx = idx;
       return json;
     } catch (err) {
