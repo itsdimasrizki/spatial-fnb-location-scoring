@@ -49,6 +49,7 @@ export default function AnalysisPage() {
   const mapRef = useRef(null);
   const [flyTarget, setFlyTarget] = useState(null);
   const [zones, setZones] = useState([]);
+  const [selectedZone, setSelectedZone] = useState(null);
   const [layers, setLayers] = useState({
     showMarkers: true,
     showCompetitorHeat: true,
@@ -133,6 +134,7 @@ export default function AnalysisPage() {
 
     const scored = calculateZones(bounds, competitors, visits);
     setZones(scored);
+    setSelectedZone(null);
   }, [activeCenter.lat, activeCenter.lng, calculateZones, competitors, visits]);
 
   const handleSimulate = useCallback(() => {
@@ -145,10 +147,13 @@ export default function AnalysisPage() {
   const handleReset = useCallback(() => {
     clearVisits();
     setZones([]);
+    setSelectedZone(null);
   }, [clearVisits]);
 
   const handleSelectZone = useCallback((zone) => {
-    setFlyTarget({ lat: zone.center[0], lng: zone.center[1], zoom: 16 });
+    setSelectedZone(zone);
+    setLayers((prev) => (prev.showZones ? prev : { ...prev, showZones: true }));
+    setFlyTarget({ lat: zone.center[0], lng: zone.center[1], zoom: 16, ts: Date.now() });
   }, []);
 
   return (
@@ -165,6 +170,7 @@ export default function AnalysisPage() {
         loading={loading}
         error={error}
         onRetryFetch={handleRetryFetch}
+        selectedZone={selectedZone}
         onSelectZone={handleSelectZone}
       />
 
@@ -199,7 +205,13 @@ export default function AnalysisPage() {
               options={{ gradient: DEMAND_HEAT_GRADIENT }}
             />
           )}
-          {layers.showZones && <ZoneRectangles zones={zones} />}
+          {layers.showZones && (
+            <ZoneRectangles
+              zones={zones}
+              selectedZone={selectedZone}
+              onSelectZone={handleSelectZone}
+            />
+          )}
         </MapContainer>
       </div>
     </div>

@@ -68,7 +68,7 @@ export default function KulinerMarkers({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => onClickRoute?.(item)}
-                className="inline-block mt-1.5 px-2.5 py-1 rounded bg-blue-600 text-white text-xs font-medium hover:bg-blue-700"
+                className="inline-block mt-1.5 px-2.5 py-1 rounded bg-blue-600 text-white! no-underline text-xs font-medium hover:bg-blue-700"
               >
                 Rute Google Maps
               </a>

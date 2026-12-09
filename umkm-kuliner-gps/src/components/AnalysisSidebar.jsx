@@ -21,6 +21,7 @@ export default function AnalysisSidebar({
   loading = false,
   error = null,
   onRetryFetch,
+  selectedZone = null,
   onSelectZone,
 }) {
   return (
@@ -118,7 +119,11 @@ export default function AnalysisSidebar({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
             Top 10 Zona Potensial
           </h3>
-          <TopZonesList zones={zones} onSelectZone={onSelectZone} />
+          <TopZonesList
+            zones={zones}
+            selectedZone={selectedZone}
+            onSelectZone={onSelectZone}
+          />
         </div>
 
         <div className="pt-2 border-t border-slate-200">
